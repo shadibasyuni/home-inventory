@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Wardrobe</title><style>
+<title>Home Inventory</title><style>
 :root{--bg:#f4f5f2;--card:#fff;--ink:#1d2a2b;--soft:#5b6a6a;--line:#dbe0db;--go:#1f4f4a;--goink:#fff;--tint:#e3ebe7;--warn:#9a3b2c}
 @media(prefers-color-scheme:dark){:root{--bg:#141a1a;--card:#1e2626;--ink:#e9eeeb;--soft:#a3b1ae;--line:#334040;--go:#8fc7bb;--goink:#10201e;--tint:#283535;--warn:#f0a08f}}
 *{box-sizing:border-box}[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif;padding-bottom:84px}
-main,header{max-width:860px;margin:auto;padding:0 16px}header{display:flex;gap:12px;align-items:center;justify-content:space-between;padding-top:16px}
+main,header,#sections{max-width:860px;margin:auto;padding:0 16px}#sections{display:flex;gap:8px;padding-top:12px}#sections button{flex:1}.crumb{background:none;border:0;padding:8px 4px;text-decoration:underline;color:var(--soft)}a.go{display:inline-flex;align-items:center;min-height:44px;border-radius:10px;padding:8px 14px;background:var(--go);color:var(--goink);font-weight:600;text-decoration:none}.open{display:flex;width:100%;text-align:left;justify-content:space-between;align-items:center;gap:10px;margin:8px 0}.thumb{width:52px;height:52px;object-fit:cover;border-radius:8px;flex:none}.check{display:flex;align-items:center;gap:12px;min-height:44px;color:var(--ink);font-size:1rem}.check input{width:22px;min-height:22px;margin:0}header{display:flex;gap:12px;align-items:center;justify-content:space-between;padding-top:16px}
 h1{font-size:1.35rem;margin:0}h2{font-size:1.1rem;margin:24px 0 10px}
 button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:8px 14px}
 button.go{background:var(--go);color:var(--goink);border-color:var(--go);font-weight:600}button.bad{color:var(--warn)}
@@ -18,39 +18,42 @@ label>input,label>select,label>textarea{color:var(--ink);font-size:1rem;margin-t
 .piece{font-size:.875rem;line-height:1.3}.pic{aspect-ratio:1;border-radius:10px;background:var(--tint);display:flex;align-items:center;justify-content:center;overflow:hidden;margin-bottom:6px}
 .pic img{width:100%;height:100%;object-fit:cover}.sw{width:44%;aspect-ratio:1;border-radius:50%;border:2px solid var(--card)}
 .item{display:block;align-self:stretch;text-align:left;padding:8px;min-height:0;position:relative}.item b{display:inline-block}.item small,.soft{color:var(--soft)}small{font-size:.8125rem}
-.row{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:12px 0;border-top:1px solid var(--line)}.row>div{min-width:0}.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.row{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:12px 0;border-top:1px solid var(--line)}.row>div{min-width:0}.acts{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
 ul{padding-left:18px;margin:10px 0;font-size:.9rem;color:var(--soft)}
 nav{position:fixed;inset:auto 0 0;background:var(--card);border-top:1px solid var(--line);display:flex;justify-content:center;gap:4px;padding:8px 8px calc(8px + env(safe-area-inset-bottom))}
 nav button{flex:1;max-width:190px;border:0;padding:8px 4px}
 dialog{border:0;border-radius:16px;background:var(--bg);color:var(--ink);width:min(560px,calc(100vw - 24px));max-height:88vh;padding:18px;overflow:auto}dialog::backdrop{background:#0009}
 #say{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;max-width:90vw;z-index:5}
 </style></head><body>
-<header><h1>Wardrobe</h1><select id="who" aria-label="Whose wardrobe" style="width:auto"></select></header>
+<header><h1>Home Inventory</h1><select id="who" aria-label="Whose wardrobe" style="width:auto"></select></header>
+<div id="sections" role="group" aria-label="Section"><button data-sec="clothes">Clothes</button><button data-sec="storage">Storage</button></div>
 <main id="main"></main>
-<nav aria-label="Sections"><button data-tab="outfits">Outfits</button><button data-tab="clothes">Clothes</button><button data-tab="buy">To buy</button><button data-tab="worn">Worn</button></nav>
+<nav aria-label="Sections"></nav>
 <dialog id="dlg"></dialog><div id="say" role="status" hidden></div>
 <script>
 const $=s=>document.querySelector(s),main=$('#main'),dlg=$('#dlg');
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v)}catch{}}};
-const S={tab:'outfits',occasion:'work',items:[],outfits:null,message:'',match:[],must:null,filter:'',text:'',temp:''};
+const TABS={clothes:[['outfits','Outfits'],['clothes','Clothes'],['buy','To buy'],['worn','Worn']],storage:[['places','Places'],['find','Find'],['labels','Labels']]};
+const S={sec:store.get('sec')=='storage'?'storage':'clothes',tab:'outfits',at:null,query:'',occasion:'work',items:[],outfits:null,message:'',match:[],must:null,filter:'',text:'',temp:''};
 const LABEL={to_buy:'To buy',clean:'Clean',laundry:'In the wash',repair:'Needs repair',retired:'Retired'};
 const HEX=[['light blue','#a9c8e6'],['forest','#2c4f3a'],['dark brown','#4a3023'],['mid-brown','#80583c'],['mid-grey','#8a8f94'],['charcoal','#41464b'],['navy','#24324f'],['indigo','#2d3a5e'],['olive','#6b6e3f'],['burgundy','#6d2233'],['stone','#cfc4ae'],['cream','#efe6d2'],['beige','#d8c8a8'],['pink','#eec3ca'],['white','#fafafa'],['black','#1b1b1b'],['grey','#9a9fa3'],['green','#4b7a55'],['blue','#5b86b8'],['brown','#6e4a33'],['red','#b0352f'],['yellow','#e0bd4a'],['orange','#d27b3a'],['purple','#6d4d86']];
 const hex=c=>(HEX.find(h=>(c||'').toLowerCase().includes(h[0]))||[,'#b9c2bd'])[1];
 const pic=i=>`<div class="pic">${i.photo?`<img loading="lazy" alt="" src="photos/${esc(i.photo)}">`:`<span class="sw" style="background:${hex(i.colour)}"></span>`}</div>`;
 let sayT;function say(t){const e=$('#say');e.textContent=t;e.hidden=false;clearTimeout(sayT);sayT=setTimeout(()=>e.hidden=true,3500)}
 async function call(path,method='GET',body,raw){
-  let r;try{r=await fetch(path,{method,body:raw||(body?JSON.stringify(body):undefined),headers:raw?{'Content-Type':'application/octet-stream'}:body?{'Content-Type':'application/json'}:{}})}catch{throw Error("Can't reach the wardrobe app. Check that it is running.")}
+  let r;try{r=await fetch(path,{method,body:raw||(body?JSON.stringify(body):undefined),headers:raw?{'Content-Type':'application/octet-stream'}:body?{'Content-Type':'application/json'}:{}})}catch{throw Error("Can't reach Home Inventory. Check that it is running.")}
   let d;try{d=await r.json()}catch{d={}}if(!r.ok)throw Error(d.error||'That did not work. Please try again.');return d}
 const run=f=>async(...a)=>{try{return await f(...a)}catch(e){say(e.message)}};
 const me=()=>S.people.find(p=>p.id==S.who);
 async function load(){S.items=await call('api/items?person='+S.who)}
 async function init(){Object.assign(S,await call('api/start'));S.who=Number(store.get('who'))||S.people[0].id;if(!me())S.who=S.people[0].id;
   S.temp=S.temperature??'';$('#who').innerHTML=S.people.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('');$('#who').value=S.who;
-  S.other=await call('api/items?person='+S.people.find(p=>p.id!=S.who).id);await load();draw()}
+  S.other=await call('api/items?person='+S.people.find(p=>p.id!=S.who).id);await load();if(S.sec=='storage')S.tab='places';draw()}
+$('#sections').onclick=e=>{const s=e.target.dataset.sec;if(s){S.sec=s;store.set('sec',s);S.tab=TABS[s][0][0];S.at=null;draw();scrollTo(0,0)}};
 $('#who').onchange=run(async e=>{S.who=Number(e.target.value);store.set('who',S.who);S.outfits=null;S.match=[];S.must=null;S.other=await call('api/items?person='+S.people.find(p=>p.id!=S.who).id);await load();draw()});
-document.querySelector('nav').onclick=run(async e=>{const t=e.target.dataset.tab;if(t){S.tab=t;await load();draw();scrollTo(0,0)}});
-function draw(){document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab==S.tab));({outfits,clothes,buy,worn})[S.tab]()}
+document.querySelector('nav').onclick=run(async e=>{const t=e.target.dataset.tab;if(t){S.tab=t;S.at=null;if(S.sec=='clothes')await load();draw();scrollTo(0,0)}});
+function draw(){main.onclick=null;$('#who').hidden=S.sec!='clothes';document.querySelectorAll('#sections button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.sec==S.sec));$('nav').innerHTML=TABS[S.sec].map(t=>`<button data-tab="${t[0]}" aria-pressed="${t[0]==S.tab}">${t[1]}</button>`).join('');({outfits,clothes,buy,worn,places,find,labels})[S.tab]()}
 function outfits(){
   const mate=S.people.find(p=>p.id!=S.who),theirs=S.other.filter(i=>['clean','laundry'].includes(i.status));
   const must=S.items.find(i=>i.id==S.must);
@@ -106,5 +109,50 @@ function edit(i,bought){
       const r=await call('api/items'+(i.id?'/'+i.id:''),i.id?'PATCH':'POST',d);i.id=r.id;if(file&&file.size)await call(`api/items/${r.id}/photo`,'POST',null,file);S.outfits=null;dlg.close();await load();draw();say('Saved')}
     catch(x){$('#err').textContent=x.message}finally{save.disabled=false}};
   dlg.showModal()}
+// ---- Storage ----
+const thumb=x=>x.photo?`<img class="thumb" alt="" loading="lazy" src="photos/${esc(x.photo)}">`:'';
+const count=p=>[p.inside&&p.inside+(p.inside==1?' place':' places'),p.things&&p.things+(p.things==1?' thing':' things')].filter(Boolean).join(', ')||'Empty';
+const openBtn=p=>`<button class="open" data-open="${p.id}"><span style="flex:1"><b>${esc(p.name)}</b> <small class="soft">${p.code}</small><br><small class="soft">${count(p)}</small></span>${thumb(p)}</button>`;
+const places=run(async()=>{
+  const all=await call('api/places'),c=S.at?await call('api/places/'+S.at):null;if(S.tab!='places')return;S.places=all;
+  const inside=c?c.places:all.filter(p=>!p.parent_id),p=c&&c.place;
+  main.innerHTML=(c?`<div><button class="crumb" data-open="${p.parent_id||''}">Back${p.parent_id?'':' to all places'}</button></div><h2 style="margin-top:4px">${esc(p.path)} <span class="soft">${p.code}</span></h2>${p.photo?`<div class="pic" style="max-width:260px"><img alt="Photo of ${esc(p.name)}" src="photos/${esc(p.photo)}"></div>`:''}${p.notes?`<p class="soft">${esc(p.notes)}</p>`:''}
+   <form id="quick"><label>Add things here, one per line<textarea rows="3" name="names" placeholder="Christmas lights&#10;Tent pegs x12"></textarea></label><div class="acts"><button class="go">Add things</button><button type="button" data-new="1">Add a place inside</button><button type="button" data-editplace="1">Edit this place</button></div></form>`
+   :`<h2>Where things are kept</h2><div class="acts"><button class="go" data-new="1">Add a place</button><button data-scan="1">Scan a label</button></div>`)
+  +inside.map(openBtn).join('')+(c?c.things.map(t=>`<div class="row">${thumb(t)}<div style="flex:1"><b>${esc(t.name)}</b>${t.quantity>1?' × '+t.quantity:''}${t.notes?`<br><small class="soft">${esc(t.notes)}</small>`:''}</div><button data-thing="${t.id}" aria-label="Edit ${esc(t.name)}">Edit</button></div>`).join(''):'')
+  +(!c&&!inside.length?`<div class="card"><p>Start with the main areas of your home, then add boxes inside them.</p><div class="acts">${['Loft','Garage','Shed','Under the stairs'].map(n=>`<button data-start="${n}">Add ${n}</button>`).join('')}</div></div>`:'');
+  main.onclick=run(async e=>{const b=e.target.closest('button'),d=b&&b.dataset;if(!d)return;
+    if(d.open!=null){S.at=Number(d.open)||null;await places();scrollTo(0,0)}else if(d.start){await call('api/places','POST',{name:d.start,kind:'area'});await places()}
+    else if(d.new)editPlace({name:'',kind:c?'box':'area',parent_id:S.at,notes:''});else if(d.editplace)editPlace(p);else if(d.thing)editThing(c.things.find(t=>t.id==d.thing));else if(d.scan)scan()});
+  if(c)$('#quick').onsubmit=run(async e=>{e.preventDefault();const b=e.target.querySelector('.go');if(b.disabled)return;b.disabled=true;try{const r=await call(`api/places/${S.at}/things`,'POST',{names:e.target.names.value.split('\n')});await places();say(r.added.length+' added')}finally{b.disabled=false}})});
+const pickPlace=(name,value,none,skip)=>`<select name="${name}">${none?`<option value="">${none}</option>`:''}${S.places.filter(p=>p.id!=skip).map(p=>`<option value="${p.id}" ${p.id==value?'selected':''}>${esc(p.path)}</option>`).join('')}</select>`;
+function form(title,x,fields,kind,after){
+  dlg.innerHTML=`<form><h1>${esc(title)}</h1><label>Photo<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label><label>Name<input name="name" required maxlength="120" value="${esc(x.name)}"></label>${fields}<label>Notes<textarea name="notes" rows="2">${esc(x.notes)}</textarea></label><p id="err" role="alert" style="color:var(--warn)"></p><div class="acts"><button class="go">Save</button><button type="button" id="close">Cancel</button>${x.id?'<button type="button" class="bad" id="del">Delete</button>':''}</div></form>`;
+  const f=dlg.querySelector('form'),bad=e=>$('#err').textContent=e.message;$('#close').onclick=()=>dlg.close();
+  if(x.id)$('#del').onclick=async e=>{if(!e.target.dataset.sure){e.target.dataset.sure=1;e.target.textContent='Delete for good?';return}try{await call(`api/${kind}/${x.id}`,'DELETE');if(kind=='places')S.at=x.parent_id;dlg.close();draw();say('Deleted')}catch(r){bad(r)}};
+  f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector('.go');b.disabled=true;try{const d=Object.fromEntries(new FormData(f)),file=d.photo;delete d.photo;
+    const r=await call(`api/${kind}`+(x.id?'/'+x.id:''),x.id?'PATCH':'POST',d);x.id=r.id;if(file&&file.size)await call(`api/${kind}/${r.id}/photo`,'POST',null,file);dlg.close();draw();say('Saved')}catch(r){bad(r)}finally{b.disabled=false}};
+  dlg.showModal()}
+const editPlace=p=>form(p.id?'Edit '+p.name:'Add a place',{...p},`<div class="two"><label>Type<select name="kind"><option value="area" ${p.kind=='area'?'selected':''}>Room or shelf</option><option value="box" ${p.kind=='box'?'selected':''}>Box</option></select></label><label>Inside${pickPlace('parent_id',p.parent_id,'Nothing (top level)',p.id)}</label></div>`,'places');
+const editThing=t=>form('Edit '+t.name,{...t},`<div class="two"><label>Quantity<input name="quantity" type="number" min="1" max="9999" value="${t.quantity}"></label><label>Kept in${pickPlace('place_id',t.place_id)}</label></div>`,'things');
+function find(){
+  main.innerHTML=`<label>What are you looking for?<input id="q" type="search" value="${esc(S.query)}" placeholder="Christmas lights"></label><div class="acts"><button data-scan="1">Scan a label</button></div><div id="hits" aria-live="polite"></div>`;
+  let wait,turn=0;const go=run(async()=>{const mine=++turn,t=S.query.trim();if(!t){$('#hits').innerHTML='';return}const r=await call('api/find?text='+encodeURIComponent(t));if(mine!=turn||S.tab!='find')return;
+    $('#hits').innerHTML=r.things.map(x=>`<button class="open" data-open="${x.place_id}"><span style="flex:1"><b>${esc(x.name)}</b>${x.quantity>1?' × '+x.quantity:''}<br><small class="soft">${esc(x.where)} (${x.code})</small></span>${thumb(x)}</button>`).join('')+r.places.map(openBtn).join('')+r.clothes.map(x=>`<div class="row"><div><b>${esc(x.name)}</b><br><small class="soft">Clothes, ${esc(x.owner)}: ${LABEL[x.status].toLowerCase()}</small></div>${thumb(x)}</div>`).join('')||'<p class="soft">Nothing found. Try another word.</p>'});
+  $('#q').oninput=e=>{S.query=e.target.value;clearTimeout(wait);wait=setTimeout(go,200)};go();
+  main.onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.open){S.at=Number(b.dataset.open);S.tab='places';draw();scrollTo(0,0)}else if(b.dataset.scan)scan()}}
+const labels=run(async()=>{
+  const all=await call('api/places');if(S.tab!='labels')return;
+  main.innerHTML='<h2>Print box labels</h2>'+(all.length?`<p class="soft">Makes a PDF with 8 labels to an A4 page, sized 99.1 × 67.7 mm (Avery L7165). Print at actual size, easiest from a computer.</p><div id="pick">${all.map(p=>`<label class="check"><input type="checkbox" value="${p.id}" ${p.kind=='box'?'checked':''}>${esc(p.path)} (${p.code})</label>`).join('')}</div><div class="acts"><a class="go" id="pdf" download="box-labels.pdf">Download labels</a></div>`:'<p>Add a place first, then come back to print its label.</p>');
+  if(!all.length)return;const upd=()=>{const ids=[...document.querySelectorAll('#pick input:checked')].map(i=>i.value),a=$('#pdf');a.textContent=ids.length?`Download ${ids.length} ${ids.length==1?'label':'labels'}`:'Choose at least one';if(ids.length)a.href='labels.pdf?ids='+ids;else a.removeAttribute('href')};$('#pick').onchange=upd;upd()});
+function scan(){
+  const i=document.createElement('input');i.type='file';i.accept='image/*';i.setAttribute('capture','environment');
+  i.onchange=run(async()=>{if(!i.files[0])return;say('Reading the label…');
+    if(!window.jsQR)await new Promise((ok,no)=>{const s=document.createElement('script');s.src='jsqr.js';s.onload=ok;s.onerror=()=>no(Error("The scanner didn't load. Please try again."));document.head.append(s)});
+    const url=URL.createObjectURL(i.files[0]),im=new Image();try{await new Promise((ok,no)=>{im.onload=ok;im.onerror=()=>no(Error("That photo couldn't be read."));im.src=url});
+    let hit;for(const size of [1000,1600,600]){const k=Math.min(1,size/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=im.width*k;c.height=im.height*k;const x=c.getContext('2d');x.drawImage(im,0,0,c.width,c.height);const d=x.getImageData(0,0,c.width,c.height);hit=jsQR(d.data,c.width,c.height);if(hit)break}
+    const m=hit&&hit.data.match(/^home-inventory:H(\d+)$/);if(!m)throw Error(hit?"That isn't one of our labels.":"No label found. Move closer and try again.");
+    await call('api/places/'+Number(m[1]));S.at=Number(m[1]);S.tab='places';draw();say('Found it')}finally{URL.revokeObjectURL(url)}});
+  window.__scan=i;i.click()}
 init().catch(e=>{main.innerHTML=`<div class="card"><p>${esc(e.message)}</p><button onclick="location.reload()">Try again</button></div>`});
 </script></body></html>

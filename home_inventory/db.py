@@ -1,10 +1,10 @@
-"""Storage for the wardrobe app (SQLite, one file, included in Home Assistant backups)."""
+"""Database (one SQLite file, included in Home Assistant backups), plus people and clothes."""
 import json, os, sqlite3
 from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
 
-DATA = Path(os.environ.get("WARDROBE_DATA", "/data"))
+DATA = Path(os.environ.get("INVENTORY_DATA", "/data"))
 PHOTOS = DATA / "photos"
 CATEGORIES = ["Shirt", "Polo", "T-shirt", "Top", "Knitwear", "Trousers", "Skirt", "Shorts", "Dress",
               "Suit", "Jacket", "Coat", "Shoes", "Accessory", "Sport"]
@@ -40,7 +40,7 @@ class Invalid(ValueError):
 
 @contextmanager
 def connect():
-    c = sqlite3.connect(DATA / "wardrobe.db", timeout=10)
+    c = sqlite3.connect(DATA / "inventory.db", timeout=10)
     c.row_factory = sqlite3.Row
     c.execute("PRAGMA foreign_keys=ON")
     try:

@@ -3,3 +3,4 @@ starlette==1.7.0
 uvicorn==0.55.0
 pillow==13.0.0
 python-multipart==0.0.36
+segno==1.6.6
