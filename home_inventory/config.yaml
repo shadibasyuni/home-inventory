@@ -1,6 +1,6 @@
 name: "Home Inventory"
 description: "Clothes, outfits and stored belongings in one place, with an AI connection"
-version: "0.3.0"
+version: "0.4.0"
 slug: "home_inventory"
 init: true
 arch:
@@ -21,9 +21,12 @@ options:
   person_1_clinical: false
   person_2_clinical: false
   weather_entity: "weather.forecast_home"
+  claude_model: "claude-haiku-5-5"
 schema:
   person_1: str
   person_2: str
   person_1_clinical: bool
   person_2_clinical: bool
   weather_entity: str?
+  claude_api_key: password?
+  claude_model: list(claude-haiku-5-5|claude-sonnet-5-6)?

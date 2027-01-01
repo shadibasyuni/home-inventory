@@ -202,5 +202,110 @@ class ShopLink(unittest.TestCase):
             server.db.DATA = old
 
 
+ANSWER = {"found": True, "name": "Navy merino jumper", "category": "knitwear", "colour": "Navy", "brand": "Acme", "size": "M", "price": 39.9,
+          "warmth": 3, "formality": 3, "occasions": ["Date", "weekend", "moon"], "notes": "100% merino", "check": "Check the colour."}
+
+
+class Reader(unittest.TestCase):
+    """Claude is replaced by a stand-in, so these never use a key or the internet."""
+    def setUp(self):
+        self.r = server.ai_reader
+        self.r.configure("test-key", "nonsense")
+        self.sent = []
+
+    def tearDown(self):
+        self.r.configure("", "")
+
+    def claude(self, status=200, stop="end_turn", **answer):
+        def send(body):
+            self.sent.append(json.loads(body))
+            if status != 200:
+                return status, {"error": {"type": "x", "message": "Nope"}}
+            return 200, {"stop_reason": stop, "content": [{"type": "thinking", "thinking": "hm"}, {"type": "text", "text": json.dumps({**ANSWER, **answer})}]}
+        return mock.patch.object(self.r, "_send", send)
+
+    def jpeg(self, w=1000, h=2000):
+        b = io.BytesIO(); Image.new("RGB", (w, h), "navy").save(b, "JPEG")
+        return b.getvalue()
+
+    def size(self, raw):
+        return Image.open(io.BytesIO(raw)).size
+
+    def test_screenshot_is_cropped(self):
+        with self.claude(picture=2, box={"left": 10, "top": 20, "right": 90, "bottom": 60}):
+            d, whole, crop = self.r.from_pictures([self.jpeg(), self.jpeg()])
+        self.assertEqual((d["category"], d["occasions"], d["price"], d["size"]), ("Knitwear", "date,weekend", 39.9, "M"))
+        self.assertEqual(self.size(whole), (500, 1000))
+        w, h = self.size(crop)
+        self.assertAlmostEqual(w / h, 1, places=1)
+        s = self.sent[0]
+        self.assertEqual(s["model"], "claude-haiku-5-5")
+        self.assertEqual([c["type"] for c in s["messages"][0]["content"]], ["text", "image", "text", "image", "text"])
+
+    def test_schema_uses_only_supported_rules(self):
+        def walk(n):
+            if isinstance(n, dict):
+                if n.get("type") == "object":
+                    self.assertIs(n["additionalProperties"], False)
+                    self.assertEqual(set(n["required"]), set(n["properties"]))
+                self.assertFalse({"minimum", "maximum", "maxLength", "oneOf", "maxItems"} & set(n))
+                for v in n.values():
+                    walk(v)
+            elif isinstance(n, list):
+                for v in n:
+                    walk(v)
+        for extra in (self.r.PICTURE, self.r.PAGE):
+            walk(self.r._object({**self.r.DETAILS, **extra}))
+
+    def test_strange_boxes_and_answers(self):
+        for box in (None, {}, {"left": "x"}, {"left": 50, "top": 0, "right": 51, "bottom": 100}, {"left": 0, "top": 0, "right": 100, "bottom": 100}):
+            with self.claude(picture=99, box=box, price=-4, warmth=12, category="Boat", brand=None):
+                d, whole, crop = self.r.from_pictures([self.jpeg()])
+            self.assertIsNone(crop); self.assertEqual((d["price"], d["warmth"], d["category"], d["brand"]), (None, 2, "", ""))
+
+    def test_problems_are_explained(self):
+        for status, word in ((401, "key"), (402, "billing"), (429, "limit"), (529, "busy"), (400, "Nope")):
+            with self.claude(status), self.assertRaises(server.db.Invalid) as e:
+                self.r.from_pictures([self.jpeg()])
+            self.assertIn(word, str(e.exception)); self.assertNotIn("test-key", str(e.exception))
+        for k in ({"stop": "refusal"}, {"stop": "max_tokens"}, {"found": False}):
+            with self.claude(**k), self.assertRaises(server.db.Invalid):
+                self.r.from_pictures([self.jpeg()])
+        for bad in ([], [b"junk"], [self.jpeg()] * 4):
+            with self.claude(), self.assertRaises(server.db.Invalid):
+                self.r.from_pictures(bad)
+
+    def test_page_through_the_web_address(self):
+        import base64
+        web = TestClient(App.app if hasattr(App, "app") else server.build(), client=HA)
+        self.r.configure("test-key", "")
+        pic = "data:image/jpeg;base64," + base64.b64encode(self.jpeg()).decode()
+        with self.claude(picture=1, box=None):
+            d = web.post("/api/read-pictures", json={"pictures": [pic]}).json()
+        self.assertTrue(d["photo"].startswith("data:image/jpeg")); self.assertIsNone(d["whole"])
+        for bad in ({}, {"pictures": ["x"]}, {"pictures": [3]}, {"pictures": ["data:,%%"]}):
+            self.assertEqual(web.post("/api/read-pictures", json=bad).status_code, 400)
+        self.r.configure("", "")
+        self.assertIn("API key", web.post("/api/read-pictures", json={"pictures": [pic]}).json()["error"])
+
+    def test_link_uses_claude_but_keeps_shop_facts(self):
+        page = product(**{"@type": "Product", "name": "ACME SS27 KNIT 0042", "brand": "Acme Ltd", "image": "/a.jpg", "offers": {"price": 45, "priceCurrency": "GBP"}})
+        page += "<script>secretScript()</script><p>Soft merino</p><img src='/b.jpg'>"
+        got = []
+        def fetch(url, accept, limit):
+            got.append(url)
+            return (url, "text/html", page.encode()) if "jpg" not in url else (url, "image/jpeg", self.jpeg())
+        with mock.patch.object(server.shoplink, "fetch", fetch):
+            with self.claude(image=2):
+                d, pic = server.shoplink.look_up("https://shop.example/p")
+            self.assertEqual((d["name"], d["price"], d["brand"], d["link"]), ("Navy merino jumper", 45, "Acme Ltd", "https://shop.example/p"))
+            self.assertEqual(got[-1], "https://shop.example/b.jpg"); self.assertTrue(pic)
+            said = self.sent[0]["messages"][0]["content"][0]["text"]
+            self.assertIn("Soft merino", said); self.assertNotIn("secretScript", said)
+            with self.claude(529):
+                d, _ = server.shoplink.look_up("https://shop.example/p")
+            self.assertEqual(d["name"], "ACME SS27 KNIT 0042"); self.assertIn("without Claude", d["tips"][-1])
+
+
 if __name__ == "__main__":
     unittest.main()

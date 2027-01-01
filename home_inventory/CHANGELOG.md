@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0
+- Add clothes from a photo, a label or a screenshot. Claude fills in the details and crops the picture.
+- Shop links use Claude too, so names, types and colours are more accurate.
+- Needs a Claude API key in the Configuration tab. Everything else works without one.
+
 ## 0.3.0
 - Add clothes from a shop link: fills in the name, type, brand, colour, price and photo for you to check.
 - The AI can add clothes from a link you give it.

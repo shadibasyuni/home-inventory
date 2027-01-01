@@ -25,14 +25,23 @@ If it doesn't start, copy the text in the **Log** tab.
 4. Open the Anthropic integration, edit the conversation agent and turn on **Home inventory** under AI tools.
 5. Try: "What should I wear to dinner on Saturday? Nothing I wore last week." or "Where are the Christmas lights?"
 
-What you ask, and the details needed to answer, are sent to Anthropic. Photos are not sent.
+What you ask, and the details needed to answer, are sent to Anthropic. Saved photos are not sent.
 
-## Adding clothes from a shop link
+## Adding clothes from a photo, screenshot or link
 
-1. In **Clothes**, choose **Add clothes** and paste the link to the product page.
-2. Choose **Fill in from link**, check the details, add your size and save.
+**Turn it on once**
 
-Your Home Assistant device opens the shop's page itself. Some shops block this. If that happens, add the details yourself and use a photo or screenshot. Colour can be wrong on pages that sell several colours.
+1. In **Settings > Apps > Home Inventory > Configuration**, turn on **Show unused optional configuration options**.
+2. Paste your Claude API key into `claude_api_key`, save and restart the app.
+3. `claude_model` can stay as it is. `claude-sonnet-5-6` costs more and may be more accurate.
+
+**Use it**
+
+1. In **Clothes**, choose **Add clothes**, then **Photo or screenshot**. Pick up to 3 pictures of the same item, such as the item and its label.
+2. Or paste a shop link and choose **Fill in from link**.
+3. Check the details and save.
+
+Some shops block apps from reading their pages. A screenshot works instead. The pictures you choose, or the shop page's text, are sent to Anthropic to be read, and are charged to your API account. Without a key, links still work in a simpler way.
 
 ## Storage
 

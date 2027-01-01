@@ -92,29 +92,36 @@ function edit(i,bought){
   const f=(k,l,a='')=>`<label>${l}<input name="${k}" value="${esc(i[k])}" ${a}></label>`,o=(v,c,t)=>`<option value="${v}" ${v==c?'selected':''}>${t||v}</option>`;
   const tags=(i.occasions||'').split(',').filter(Boolean);
   dlg.innerHTML=`<form><h1>${bought?'You bought':i.id?'Edit':'Add'} ${i.id?esc(i.name):'clothes'}</h1>
-  <div class="card" style="padding:4px 14px 14px"><label>Shop link<input name="link" type="url" inputmode="url" value="${esc(i.link)}" placeholder="Paste a product page link"></label><div class="acts" style="margin-bottom:0"><button type="button" id="fill">Fill in from link</button>${/^https?:/i.test(i.link||'')?`<a class="crumb" href="${esc(i.link)}" target="_blank" rel="noopener noreferrer">Open shop page</a>`:''}</div><p id="tips" role="status" class="soft" style="margin:8px 0 0" hidden></p></div>
-  <div class="pic" id="shot" style="max-width:220px;margin:12px auto" ${i.photo?'':'hidden'}>${i.photo?`<img alt="Photo of ${esc(i.name)}" src="photos/${esc(i.photo)}">`:''}</div>
-  <label>Photo<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>
+  <div class="card"><b>Fill in for me</b><div class="acts" style="margin:10px 0 0"><button type="button" class="go" id="snap">Photo or screenshot</button></div><input type="file" id="pics" accept="image/*" multiple hidden><p class="soft" style="margin:8px 0 0;font-size:.875rem">A photo of the item, its label, or a screenshot of the shop page. Up to 3 of the same item.</p>
+  <label>Or a shop link<input name="link" type="url" inputmode="url" value="${esc(i.link)}" placeholder="Paste a product page link"></label><div class="acts" style="margin-bottom:0"><button type="button" id="fill">Fill in from link</button>${/^https?:/i.test(i.link||'')?`<a class="crumb" href="${esc(i.link)}" target="_blank" rel="noopener noreferrer">Open shop page</a>`:''}</div><p id="tips" role="status" style="margin:10px 0 0" hidden></p></div>
+  <div class="pic" id="shot" style="max-width:220px;margin:12px auto" ${i.photo?'':'hidden'}>${i.photo?`<img alt="Photo of ${esc(i.name)}" src="photos/${esc(i.photo)}">`:''}</div><p style="text-align:center;margin:0"><button type="button" id="swap" hidden></button></p>
+  <label>Or choose the photo yourself<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>
   ${f('name','Name','required maxlength="120"')}<div class="two"><label>Type<select name="category">${S.categories.map(c=>o(c,i.category)).join('')}</select></label>${f('colour','Colour','placeholder="Navy"')}
   ${f('brand','Brand')}${f('size','Size')}${f('paid','Paid, £','type="number" step="0.01" min="0" inputmode="decimal"')}<label>Status<select name="status">${Object.keys(LABEL).map(s=>o(s,i.status,LABEL[s])).join('')}</select></label>
   <label>Warmth<select name="warmth">${['None','Light','Mid','Warm','Very warm'].map((t,n)=>o(n,i.warmth,t)).join('')}</select></label><label>Dressiness<select name="formality">${['Gym','Casual','Smart casual','Smart','Formal'].map((t,n)=>o(n+1,i.formality,t)).join('')}</select></label></div>
   <label>Good for</label><div class="chips">${S.occasions.map(t=>`<button type="button" data-tag="${t}" aria-pressed="${tags.includes(t)}">${t}</button>`).join('')}</div>
   <label>Notes<textarea name="notes" rows="2">${esc(i.notes)}</textarea></label><p id="err" role="alert" style="color:var(--warn)"></p>
-  <div class="acts"><button class="go">Save</button><button type="button" id="close">Cancel</button>${i.id&&!bought?`${i.status=='clean'?'<button type="button" id="around">Build an outfit</button>':''}<button type="button" class="bad" id="del">Delete</button>`:''}</div></form>`;
+  <div class="acts"><button class="go" id="save">Save</button><button type="button" id="close">Cancel</button>${i.id&&!bought?`${i.status=='clean'?'<button type="button" id="around">Build an outfit</button>':''}<button type="button" class="bad" id="del">Delete</button>`:''}</div></form>`;
   const form=dlg.querySelector('form');form.querySelector('.chips').onclick=e=>{const b=e.target;if(b.dataset.tag)b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')!='true')};
   $('#close').onclick=()=>dlg.close();
-  let shop=null;const was=i.id;form.photo.onchange=()=>{if(form.photo.files.length){shop=null;$('#shot').hidden=true}};
+  let shop=null,whole=null,crop=null;const was=i.id,t=$('#tips'),tell=m=>{t.textContent=m;t.hidden=false},blob=async u=>(await fetch(u)).blob();
+  form.photo.onchange=()=>{if(form.photo.files.length){shop=null;$('#shot').hidden=$('#swap').hidden=true}};
+  const show=async(u,more)=>{shop=await blob(u);form.photo.value='';$('#shot').innerHTML='<img alt="Photo to save">';$('#shot img').src=u;$('#shot').hidden=false;$('#swap').hidden=!more;$('#swap').textContent=more||''};
+  const fillIn=async d=>{const put=(k,v)=>{if(v!=null&&v!=='')form[k].value=v};
+    for(const k of ['link','brand','colour','size'])put(k,d[k]);if(d.notes&&!form.notes.value)put('notes',d.notes);if(form.status.value!='to_buy')put('paid',d.price);else i.shopPrice=d.price;if(d.shop)i.shopName=d.shop;
+    if(!was){put('name',d.name);if(d.category){put('category',d.category);put('warmth',d.warmth);put('formality',d.formality);form.querySelectorAll('[data-tag]').forEach(x=>x.setAttribute('aria-pressed',d.occasions.split(',').includes(x.dataset.tag)))}}
+    whole=d.whole;crop=d.photo;if(d.photo)await show(d.photo,whole&&'Use the whole picture');tell(['Filled in. Check the details'+(form.size.value?'.':', then add your size.'),...d.tips].join(' '))};
+  $('#swap').onclick=()=>{const full=$('#swap').textContent=='Use the whole picture';show(full?whole:crop,full?'Use the cropped picture':'Use the whole picture')};
+  const busy=async(b,label,f)=>{const was=b.textContent;$('#err').textContent='';t.hidden=true;$('#fill').disabled=$('#snap').disabled=true;b.textContent=label;try{const d=await f();if(d&&form.isConnected)await fillIn(d)}catch(x){if(form.isConnected)tell(x.message)}finally{if(form.isConnected){$('#fill').disabled=$('#snap').disabled=false;b.textContent=was}}};
   form.link.onkeydown=e=>{if(e.key=='Enter'){e.preventDefault();$('#fill').click()}};
-  $('#fill').onclick=async e=>{const b=e.target,t=$('#tips');$('#err').textContent='';if(!form.link.value.trim()){t.hidden=false;t.textContent='Paste a link first.';return}
-    b.disabled=true;b.textContent='Reading the page…';t.hidden=true;
-    try{const d=await call('api/shop-link','POST',{url:form.link.value});if(!form.isConnected)return;const put=(k,v)=>{if(v!=null&&v!=='')form[k].value=v};
-      for(const k of ['link','brand','colour'])put(k,d[k]);if(form.status.value!='to_buy')put('paid',d.price);else i.shopPrice=d.price;i.shopName=d.shop;
-      if(!was){put('name',d.name);if(d.category){put('category',d.category);put('warmth',d.warmth);put('formality',d.formality);form.querySelectorAll('[data-tag]').forEach(x=>x.setAttribute('aria-pressed',d.occasions.split(',').includes(x.dataset.tag)))}}
-      if(d.photo){shop=await(await fetch(d.photo)).blob();form.photo.value='';$('#shot').innerHTML='<img alt="Photo from the shop">';$('#shot img').src=d.photo;$('#shot').hidden=false}
-      t.textContent=['Filled in. Check the details, then add your size.',...d.tips].join(' ')}catch(x){t.textContent=x.message}finally{t.hidden=false;b.disabled=false;b.textContent='Fill in from link'}};
+  $('#fill').onclick=e=>{if(!form.link.value.trim())return tell('Paste a link first.');busy(e.target,'Reading the page…',()=>call('api/shop-link','POST',{url:form.link.value}))};
+  $('#snap').onclick=()=>S.ai?$('#pics').click():tell('To use this, add your Claude API key in Home Assistant under Settings > Apps > Home Inventory > Configuration, then restart the app.');
+  const shrink=f=>new Promise((ok,no)=>{const u=URL.createObjectURL(f),im=new Image();im.onerror=()=>{URL.revokeObjectURL(u);no(Error("That picture couldn't be opened. Try a screenshot of it instead."))};im.onload=()=>{const k=Math.min(1,1568/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.width*k));c.height=Math.max(1,Math.round(im.height*k));const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);ok(c.toDataURL('image/jpeg',.88))};im.src=u});
+  $('#pics').onchange=e=>{const fs=[...e.target.files];e.target.value='';if(!fs.length)return;if(fs.length>3)return tell('Choose up to 3 pictures of the same item.');
+    busy($('#snap'),'Claude is looking…',async()=>call('api/read-pictures','POST',{pictures:await Promise.all(fs.map(shrink))}))};
   if($('#around'))$('#around').onclick=()=>{S.must=i.id;S.outfits=null;S.tab='outfits';dlg.close();draw()};
   if($('#del'))$('#del').onclick=run(async e=>{if(!e.target.dataset.sure){e.target.dataset.sure=1;e.target.textContent='Delete for good?';return}await call('api/items/'+i.id,'DELETE');if(S.must==i.id)S.must=null;S.outfits=null;dlg.close();await load();draw();say('Deleted')});
-  form.onsubmit=async e=>{e.preventDefault();const save=form.querySelector('.go');save.disabled=true;
+  form.onsubmit=async e=>{e.preventDefault();const save=$('#save');save.disabled=true;
     try{const d=Object.fromEntries(new FormData(form)),file=d.photo;delete d.photo;d.occasions=[...form.querySelectorAll('[data-tag][aria-pressed=true]')].map(b=>b.dataset.tag).join(',');if(bought)d.bought_on=i.bought_on;if(!i.id)d.person_id=S.who;if(i.shopName)d.shop=i.shopName;if(d.status=='to_buy'&&i.shopPrice)d.guide_price=i.shopPrice;
       const r=await call('api/items'+(i.id?'/'+i.id:''),i.id?'PATCH':'POST',d);i.id=r.id;const pic=file&&file.size?file:shop;if(pic)await call(`api/items/${r.id}/photo`,'POST',null,pic);S.outfits=null;dlg.close();await load();draw();say('Saved')}
     catch(x){$('#err').textContent=x.message}finally{save.disabled=false}};

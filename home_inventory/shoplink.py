@@ -7,11 +7,12 @@ from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
 from PIL import Image, ImageOps
+import ai_reader
 from db import Invalid
 
-AGENT = "Mozilla/5.0 (compatible; HomeInventory/0.3; +https://github.com/shadibasyuni/home-inventory)"
+AGENT = "Mozilla/5.0 (compatible; HomeInventory/0.4; +https://github.com/shadibasyuni/home-inventory)"
 PAGE_LIMIT, PHOTO_LIMIT = 6 * 1024 * 1024, 15 * 1024 * 1024
-BLOCKED = "This shop doesn't let apps read its pages. Add the details yourself, with a photo or screenshot."
+BLOCKED = "This shop doesn't let apps read its pages. Take a screenshot of the page and use that instead."
 # Last matching word in the product name wins, so "shirt dress" is a dress and "suit jacket" a jacket.
 TYPES = [("T-shirt", "t-shirt tshirt tee"), ("Polo", "polo"), ("Shirt", "shirt overshirt"), ("Top", "blouse top camisole vest bodysuit"),
          ("Knitwear", "jumper sweater cardigan knit knitwear sweatshirt hoodie half-zip quarter-zip pullover"),
@@ -110,9 +111,16 @@ class _Page(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.meta, self.data, self.title, self._in, self._buf = {}, [], "", None, []
+        self.words, self.images, self._skip = [], [], 0
 
     def handle_starttag(self, tag, attrs):
         a = {k: v or "" for k, v in attrs}
+        if tag in ("script", "style", "noscript", "svg", "template"):
+            self._skip += 1
+        elif tag == "img" and len(self.images) < 60:
+            src = a.get("src") or a.get("data-src") or a.get("srcset", "").split(" ")[0]
+            if src and not src.startswith("data:"):
+                self.images.append(src)
         if tag == "meta":
             k = (a.get("property") or a.get("name") or a.get("itemprop") or "").lower()
             if k and a.get("content"):
@@ -123,8 +131,12 @@ class _Page(HTMLParser):
     def handle_data(self, d):
         if self._in:
             self._buf.append(d)
+        elif not self._skip and d.strip():
+            self.words.append(d.strip())
 
     def handle_endtag(self, tag):
+        if tag in ("script", "style", "noscript", "svg", "template"):
+            self._skip = max(0, self._skip - 1)
         if tag != self._in:
             return
         text, self._in = "".join(self._buf).strip(), None
@@ -208,13 +220,18 @@ def guess_colour(*texts):
     return ""
 
 
-def parse(url, html):
+def _open_page(html):
     page = _Page()
     try:
         page.feed(html)
         page.close()
     except (AssertionError, ValueError, RecursionError):
         pass
+    return page
+
+
+def parse(url, html):
+    page = _open_page(html)
     m, found = page.meta, list(_products(page.data))
     p = next((x for x in found if _text(x.get("name"))), {})
     variants = [v for v in p.get("hasVariant") or [] if isinstance(v, dict)] if isinstance(p.get("hasVariant"), list) else []
@@ -266,6 +283,27 @@ def photo(url):
         return None
 
 
+def _ask_claude(url, html, rules):
+    """Claude's reading of the page, keeping the shop's own price, brand and photo where the page states them."""
+    page = _open_page(html)
+    text = re.sub(r"\s+", " ", " ".join(page.words))
+    if re.search(r"access denied|just a moment|captcha|attention required", page.title, re.I):
+        raise Invalid(BLOCKED)
+    facts = json.dumps({"title": page.title, "meta": {k: v[:400] for k, v in page.meta.items() if re.match(r"og:|product:|twitter:|description$", k)},
+                        "products": list(_products(page.data))[:3]}, ensure_ascii=False)[:14000]
+    images = [rules["image"]] if rules and rules["image"] else []
+    for p in _products(page.data):
+        for v in [p, *(p.get("hasVariant") if isinstance(p.get("hasVariant"), list) else [])]:
+            got = v.get("image") if isinstance(v, dict) else None
+            images += [_text(i) for i in (got if isinstance(got, list) else [got])]
+    images = list(dict.fromkeys(urljoin(url, i) for i in images + page.images if i and len(i) < 600))[:25]
+    d, image = ai_reader.from_page(url, facts, text[:9000], images)
+    shop = rules["shop"] if rules else re.sub(r"^www\.", "", urlsplit(url).hostname or "")
+    if rules:
+        d["price"], d["brand"] = rules["price"] or d["price"], rules["brand"] or d["brand"]
+    return {**d, "shop": shop, "link": url[:1000], "image": image or (images[0] if rules and images else "")}
+
+
 def look_up(url):
     """Product details plus the photo as bytes."""
     m = re.search(r"https?://\S+", str(url or ""))   # share buttons often add words around the link
@@ -277,7 +315,19 @@ def look_up(url):
         html = raw.decode(charset[1] if charset else "utf-8", "replace")
     except LookupError:
         html = raw.decode("utf-8", "replace")
-    d = parse(final, html)
+    try:
+        d = parse(final, html)
+    except Invalid:
+        d = None
+        if not ai_reader.ready():
+            raise
+    if ai_reader.ready():
+        try:
+            d = _ask_claude(final, html, d)
+        except Invalid as e:
+            if not d:
+                raise
+            d["tips"].append(f"Filled in without Claude: {e}")
     return d, photo(d.pop("image")) if d["image"] else (d.pop("image"), None)[1]
 
 

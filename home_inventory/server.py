@@ -1,5 +1,5 @@
 """Web server: the page shown inside Home Assistant, its data calls, and the AI connection at /mcp."""
-import ipaddress, json, os, re, socket, urllib.request
+import base64, binascii, ipaddress, json, os, re, socket, urllib.request
 from datetime import date
 from pathlib import Path
 
@@ -9,7 +9,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from starlette.routing import Route
 
-import db, shoplink, storage, stylist
+import ai_reader, db, shoplink, storage, stylist
 from photos import save_photo
 from ai_tools import mcp
 
@@ -43,8 +43,12 @@ def api(fn):
         try:
             body = {}
             if request.method in ("POST", "PATCH"):
-                raw = await request.body()
-                body = json.loads(raw) if raw else {}
+                raw = bytearray()
+                async for chunk in request.stream():
+                    raw += chunk
+                    if len(raw) > MAX_UPLOAD:
+                        raise db.Invalid("That's too much to send at once. Try one picture.")
+                body = json.loads(bytes(raw)) if raw else {}
                 if not isinstance(body, dict):
                     raise db.Invalid("Expected a set of fields")
             return JSONResponse(await run_in_threadpool(fn, request, body))
@@ -71,7 +75,7 @@ def temperature():
 
 def start(r, b):
     return {"people": db.people(), "temperature": temperature(), "today": date.today().isoformat(),
-            "categories": db.CATEGORIES, "occasions": db.OCCASIONS}
+            "ai": ai_reader.ready(), "categories": db.CATEGORIES, "occasions": db.OCCASIONS}
 
 
 def list_items(r, b):
@@ -112,6 +116,17 @@ def past(r, b):
 
 def washed(r, b):
     return {"count": db.laundry_done(int(b["person_id"]))}
+
+
+def read_pictures(r, b):
+    """Pictures come from the page already shrunk, as data addresses."""
+    try:
+        raws = [base64.b64decode(p.split(",", 1)[1], validate=True) for p in b["pictures"]]
+    except (AttributeError, IndexError, binascii.Error):
+        raise db.Invalid("That picture couldn't be read. Please choose it again.")
+    d, whole, crop = ai_reader.from_pictures(raws)
+    show = lambda j: "data:image/jpeg;base64," + base64.b64encode(j).decode() if j else None
+    return {**d, "photo": show(crop or whole), "whole": show(whole) if crop else None}
 
 
 async def photo_upload(request):
@@ -155,6 +170,7 @@ def build():
     opts = db.DATA / "options.json"
     OPTIONS = json.loads(opts.read_text()) if opts.exists() else {"person_1": "Me", "person_2": "Partner"}
     db.init(OPTIONS)
+    ai_reader.configure(OPTIONS.get("claude_api_key"), OPTIONS.get("claude_model"))
     storage.init()
     # The Gate below checks who is calling, so the library's own host-name check is not needed.
     app = mcp.streamable_http_app(stateless_http=True, json_response=True, host="0.0.0.0",
@@ -165,6 +181,7 @@ def build():
         Route("/api/items/{id:int}", api(change), methods=["PATCH"]), Route("/api/items/{id:int}", api(remove), methods=["DELETE"]),
         *[Route(f"/api/{k}/{{id:int}}/photo", photo_upload, methods=["POST"], name=k) for k in ("items", "things", "places")],
         Route("/api/shop-link", api(lambda r, b: shoplink.for_page(b.get("url"))), methods=["POST"]),
+        Route("/api/read-pictures", api(read_pictures), methods=["POST"]),
         Route("/jsqr.js", scanner), Route("/labels.pdf", labels),
         Route("/api/places", api(lambda r, b: storage.places())),
         Route("/api/places", api(lambda r, b: storage.save_place(b)), methods=["POST"]),

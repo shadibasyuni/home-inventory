@@ -174,7 +174,7 @@ def add_clothes_from_link(person: str, url: str, size: str = "", to_buy: bool = 
     d, pic = shoplink.look_up(url)
     if not d["category"]:
         raise db.Invalid(f"Couldn't tell what kind of clothing '{d['name']}' is. Ask the person, then use add_item.")
-    i = db.add_item({"person_id": who, "size": size, "status": "to_buy" if to_buy else "clean",
+    i = db.add_item({"person_id": who, "size": size or d.get("size", ""), "notes": d.get("notes", ""), "status": "to_buy" if to_buy else "clean",
                      "guide_price" if to_buy else "paid": d["price"],
                      **{k: d[k] for k in ("name", "category", "colour", "brand", "shop", "link", "warmth", "formality", "occasions")}})
     if pic:
