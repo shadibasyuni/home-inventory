@@ -27,6 +27,13 @@ If it doesn't start, copy the text in the **Log** tab.
 
 What you ask, and the details needed to answer, are sent to Anthropic. Photos are not sent.
 
+## Adding clothes from a shop link
+
+1. In **Clothes**, choose **Add clothes** and paste the link to the product page.
+2. Choose **Fill in from link**, check the details, add your size and save.
+
+Your Home Assistant device opens the shop's page itself. Some shops block this. If that happens, add the details yourself and use a photo or screenshot. Colour can be wrong on pages that sell several colours.
+
 ## Storage
 
 1. In **Storage > Places**, add the main areas, such as Loft or Garage.

@@ -1,6 +1,6 @@
 name: "Home Inventory"
 description: "Clothes, outfits and stored belongings in one place, with an AI connection"
-version: "0.2.0"
+version: "0.3.0"
 slug: "home_inventory"
 init: true
 arch:

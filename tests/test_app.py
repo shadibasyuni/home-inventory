@@ -1,5 +1,7 @@
 """Run with: PYTHONPATH=home_inventory python tests/test_app.py"""
-import io, os, tempfile, unittest
+import gzip, io, json, os, tempfile, threading, unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from unittest import mock
 os.environ["INVENTORY_DATA"] = tempfile.mkdtemp()
 import server
 from PIL import Image
@@ -90,7 +92,114 @@ class App(unittest.TestCase):
             pass
         import anyio
         tools = anyio.run(server.mcp.list_tools)
-        self.assertEqual(len(tools), 16)
+        self.assertEqual(len(tools), 17)
+
+
+def product(**k):
+    return ("<html><head><title>x</title><script type='application/ld+json'>" + json.dumps({"@context": "https://schema.org", **k})
+            + "</script></head></html>")
+
+
+class ShopLink(unittest.TestCase):
+    def read(self, html, url="https://shop.example/p/1"):
+        return server.shoplink.parse(url, html)
+
+    def test_standard_product(self):
+        d = self.read(product(**{"@type": "Product", "name": "Slim Fit Oxford Shirt", "color": "Navy", "brand": {"@type": "Brand", "name": "Acme"},
+                                 "image": ["/a.jpg"], "offers": [{"@type": "Offer", "price": "1,029.90", "priceCurrency": "GBP"}]}))
+        self.assertEqual((d["name"], d["category"], d["colour"], d["brand"], d["price"], d["image"]),
+                         ("Slim Fit Oxford Shirt", "Shirt", "Navy", "Acme", 1029.9, "https://shop.example/a.jpg"))
+
+    def test_right_colour_from_group(self):
+        v = lambda c, p: {"@type": "Product", "color": c, "url": f"https://shop.example/p/1?c={c}", "image": f"/{c}.jpg",
+                          "offers": {"@type": "Offer", "price": p, "priceCurrency": "GBP"}}
+        html = product(**{"@graph": [{"@type": "ProductGroup", "name": "Merino Jumper", "hasVariant": [v("Red", 30), v("Green", 40)]}]})
+        d = self.read(html, "https://shop.example/p/1?c=Green")
+        self.assertEqual((d["colour"], d["price"], d["image"]), ("Green", 40, "https://shop.example/Green.jpg"))
+
+    def test_social_tags_only(self):
+        d = self.read("<title>t</title><meta property='og:title' content='Leather Chelsea Boots - Dark Brown | Shop'>"
+                      "<meta property='og:image' content='//cdn.example/b.jpg'><meta property='product:price:amount' content='95'>"
+                      "<meta property='product:price:currency' content='EUR'>")
+        self.assertEqual((d["name"], d["category"], d["colour"], d["price"], d["image"]),
+                         ("Leather Chelsea Boots - Dark Brown", "Shoes", "Dark brown", None, "https://cdn.example/b.jpg"))
+        self.assertIn("EUR", d["tips"][0])
+
+    def test_types(self):
+        for name, want in {"Floral Shirt Dress": "Dress", "Wool Suit Jacket": "Jacket", "Cotton T-Shirt": "T-shirt", "Polo Shirt": "Polo",
+                           "Stretch Chinos": "Trousers", "Straight Leg Jeans": "Trousers", "Chino Shorts": "Shorts", "Running T-Shirt": "Sport",
+                           "Suede Loafers": "Shoes", "Merino Cardigan": "Knitwear", "Mystery": ""}.items():
+            got = server.shoplink.guess_type(name)
+            self.assertEqual(got, want, name)
+
+    def test_odd_pages(self):
+        for html in ("", "<title>Access Denied</title>", "<script type='application/ld+json'>{bad</script>"):
+            self.assertRaises(server.db.Invalid, self.read, html)
+        for odd in ({"offers": "x"}, {"offers": [None]}, {"offers": {"priceSpecification": "x"}}, {"image": [[]]}, {"hasVariant": [1]}, {"brand": [1]}, {"color": {}}):
+            self.read(product(**{"@type": "Product", "name": "Shirt", **odd}))
+
+    def test_home_network_is_off_limits(self):
+        for u in ("http://127.0.0.1/", "http://localhost/", "http://192.168.1.1/", "http://172.30.32.2/", "http://[::1]/", "http://2130706433/",
+                  "http://169.254.169.254/", "http://[::ffff:10.0.0.1]/", "http://0.0.0.0/", "https://8.8.8.8:8123/", "file:///etc/passwd", "ftp://a.com", "http://u:p@a.com/", "hello", ""):
+            with self.assertRaises(server.db.Invalid, msg=u):
+                server.shoplink.fetch(u, "*/*", 1000)
+
+    def test_whole_journey(self):
+        pic = io.BytesIO(); Image.new("RGB", (1500, 1800), "green").save(pic, "JPEG")
+        page = product(**{"@type": "Product", "name": "Green Wrap Dress", "image": "/dress.jpg", "offers": {"price": 60, "priceCurrency": "GBP"}}).encode()
+
+        class Shop(BaseHTTPRequestHandler):
+            def do_GET(s):
+                code, kind, body, extra = 200, "text/html; charset=utf-8", gzip.compress(page), {"Content-Encoding": "gzip"}
+                if s.path == "/short":
+                    code, body, extra = 302, b"", {"Location": "/dress"}
+                elif s.path == "/sneaky":
+                    code, body, extra = 302, b"", {"Location": "http://192.168.1.1/"}
+                elif s.path == "/blocked":
+                    code, body, extra = 403, b"", {}
+                elif s.path == "/bomb":
+                    body = gzip.compress(b"0" * 30_000_000)
+                elif s.path == "/dress.jpg":
+                    kind, body, extra = "image/jpeg", pic.getvalue(), {}
+                s.send_response(code); s.send_header("Content-Type", kind)
+                for k, v in extra.items():
+                    s.send_header(k, v)
+                s.end_headers(); s.wfile.write(body)
+
+            def log_message(s, *a):
+                pass
+        shop = HTTPServer(("127.0.0.1", 0), Shop); threading.Thread(target=shop.serve_forever, daemon=True).start()
+        real = server.shoplink.socket.create_connection
+        check = server.shoplink._public
+        web = TestClient(App.app if hasattr(App, "app") else server.build(), client=HA)
+        with mock.patch.object(server.shoplink, "_public", lambda h, p: "127.0.0.1" if h == "shop.example" else check(h, p)), \
+                mock.patch.object(server.shoplink.socket, "create_connection", lambda a, **k: real(("127.0.0.1", shop.server_port), **k)):
+            r = web.post("/api/shop-link", json={"url": "Look at this http://shop.example/short"}).json()
+            self.assertEqual((r["name"], r["price"], r["link"]), ("Green Wrap Dress", 60, "http://shop.example/dress"))
+            self.assertTrue(r["photo"].startswith("data:image/jpeg"))
+            for bad in ("sneaky", "blocked", "bomb"):
+                x = web.post("/api/shop-link", json={"url": f"http://shop.example/{bad}"})
+                self.assertEqual(x.status_code, 400, bad)
+            import ai_tools
+            got = ai_tools.add_clothes_from_link("2", "http://shop.example/dress", "10")
+            self.assertTrue(got["photo"], got)
+            it = server.db.item(got["added"]["id"])
+            self.assertEqual((it["category"], it["paid"], it["size"], it["person_id"], it["link"]), ("Dress", 60, "10", 2, "http://shop.example/dress"))
+        shop.shutdown(); shop.server_close()
+
+    def test_upgrade_keeps_data(self):
+        import sqlite3
+        from pathlib import Path
+        old, new = server.db.DATA, Path(tempfile.mkdtemp())
+        try:
+            server.db.DATA = new
+            c = sqlite3.connect(new / "inventory.db")
+            c.executescript(server.db.SCHEMA + "PRAGMA user_version=1; INSERT INTO people VALUES(1,'A',0); INSERT INTO items(person_id,name,category) VALUES(1,'Old coat','Coat');")
+            c.commit(); c.close()
+            server.db.init({}); server.db.init({})
+            self.assertEqual([(i["name"], i["link"]) for i in server.db.items()], [("Old coat", "")])
+        finally:
+            server.db.DATA = old
 
 
 if __name__ == "__main__":

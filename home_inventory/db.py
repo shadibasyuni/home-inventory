@@ -13,7 +13,7 @@ OCCASIONS = ["work", "date", "weekend", "event", "holiday", "sport"]
 WASH_EACH_WEAR = {"Shirt", "Polo", "T-shirt", "Top", "Dress", "Sport"}
 FIELDS = {"person_id": int, "name": str, "category": str, "colour": str, "warmth": int, "formality": int,
           "occasions": str, "status": str, "stage": int, "guide_price": float, "paid": float, "brand": str,
-          "size": str, "bought_on": str, "shop": str, "notes": str}
+          "size": str, "bought_on": str, "shop": str, "link": str, "notes": str}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS people(id INTEGER PRIMARY KEY, name TEXT NOT NULL, clinical INTEGER NOT NULL DEFAULT 0);
@@ -54,6 +54,8 @@ def init(options):
     PHOTOS.mkdir(parents=True, exist_ok=True)
     with connect() as c:
         c.executescript(SCHEMA)
+        if "link" not in {r["name"] for r in c.execute("PRAGMA table_info(items)")}:
+            c.execute("ALTER TABLE items ADD COLUMN link TEXT DEFAULT ''")
         for pid in (1, 2):
             c.execute("INSERT INTO people(id,name,clinical) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET "
                       "name=excluded.name, clinical=excluded.clinical",
@@ -91,6 +93,8 @@ def clean_fields(data):
                 del out[k]
             elif not lo <= out[k] <= hi:
                 raise Invalid(f"{k} must be {lo} to {hi}")
+    if out.get("link") and not out["link"].lower().startswith(("https://", "http://")):
+        raise Invalid("The shop link must start with https://")
     if out.get("occasions"):
         tags = [t.strip().lower() for t in out["occasions"].split(",") if t.strip()]
         if bad := [t for t in tags if t not in OCCASIONS]:

@@ -1,7 +1,7 @@
 """The AI connection: tools that Claude (or another assistant in Home Assistant) can call."""
 from datetime import date
 from mcp.server.mcpserver import MCPServer
-import db, stylist, storage
+import db, photos, shoplink, storage, stylist
 
 mcp = MCPServer("Home inventory", instructions=(
     "Use these tools to answer questions about the family's clothes and stored belongings. Call list_people first if it is unclear whose "
@@ -163,3 +163,21 @@ def move_thing(thing_id: int, to_place: str) -> dict:
     """Record that a stored thing now lives somewhere else."""
     p = storage.find_place(to_place)
     return {"moved": storage.update_thing(thing_id, {"place_id": p["id"]})["name"], "where": p["path"]}
+
+
+@mcp.tool()
+@guard
+def add_clothes_from_link(person: str, url: str, size: str = "", to_buy: bool = False) -> dict:
+    """Add clothing from a shop's product page. Only use a link the person gave you. to_buy puts it on the shopping list
+    instead of in the wardrobe. Tell the person what was filled in so they can correct it."""
+    who = db.person(person)["id"]
+    d, pic = shoplink.look_up(url)
+    if not d["category"]:
+        raise db.Invalid(f"Couldn't tell what kind of clothing '{d['name']}' is. Ask the person, then use add_item.")
+    i = db.add_item({"person_id": who, "size": size, "status": "to_buy" if to_buy else "clean",
+                     "guide_price" if to_buy else "paid": d["price"],
+                     **{k: d[k] for k in ("name", "category", "colour", "brand", "shop", "link", "warmth", "formality", "occasions")}})
+    if pic:
+        photos.save_photo("items", i["id"], pic)
+    return {"added": {k: i[k] for k in ("id", "name", "category", "colour", "brand", "size", "paid", "guide_price")},
+            "photo": bool(pic), "check": d["tips"]}

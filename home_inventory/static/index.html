@@ -5,7 +5,7 @@
 @media(prefers-color-scheme:dark){:root{--bg:#141a1a;--card:#1e2626;--ink:#e9eeeb;--soft:#a3b1ae;--line:#334040;--go:#8fc7bb;--goink:#10201e;--tint:#283535;--warn:#f0a08f}}
 *{box-sizing:border-box}[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif;padding-bottom:84px}
-main,header,#sections{max-width:860px;margin:auto;padding:0 16px}#sections{display:flex;gap:8px;padding-top:12px}#sections button{flex:1}.crumb{background:none;border:0;padding:8px 4px;text-decoration:underline;color:var(--soft)}a.go{display:inline-flex;align-items:center;min-height:44px;border-radius:10px;padding:8px 14px;background:var(--go);color:var(--goink);font-weight:600;text-decoration:none}.open{display:flex;width:100%;text-align:left;justify-content:space-between;align-items:center;gap:10px;margin:8px 0}.thumb{width:52px;height:52px;object-fit:cover;border-radius:8px;flex:none}.check{display:flex;align-items:center;gap:12px;min-height:44px;color:var(--ink);font-size:1rem}.check input{width:22px;min-height:22px;margin:0}header{display:flex;gap:12px;align-items:center;justify-content:space-between;padding-top:16px}
+main,header,#sections{max-width:860px;margin:auto;padding:0 16px}#sections{display:flex;gap:8px;padding-top:12px}#sections button{flex:1}a.crumb{display:inline-flex;align-items:center;min-height:44px}.crumb{background:none;border:0;padding:8px 4px;text-decoration:underline;color:var(--soft)}a.go{display:inline-flex;align-items:center;min-height:44px;border-radius:10px;padding:8px 14px;background:var(--go);color:var(--goink);font-weight:600;text-decoration:none}.open{display:flex;width:100%;text-align:left;justify-content:space-between;align-items:center;gap:10px;margin:8px 0}.thumb{width:52px;height:52px;object-fit:cover;border-radius:8px;flex:none}.check{display:flex;align-items:center;gap:12px;min-height:44px;color:var(--ink);font-size:1rem}.check input{width:22px;min-height:22px;margin:0}header{display:flex;gap:12px;align-items:center;justify-content:space-between;padding-top:16px}
 h1{font-size:1.35rem;margin:0}h2{font-size:1.1rem;margin:24px 0 10px}
 button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:8px 14px}
 button.go{background:var(--go);color:var(--goink);border-color:var(--go);font-weight:600}button.bad{color:var(--warn)}
@@ -92,7 +92,8 @@ function edit(i,bought){
   const f=(k,l,a='')=>`<label>${l}<input name="${k}" value="${esc(i[k])}" ${a}></label>`,o=(v,c,t)=>`<option value="${v}" ${v==c?'selected':''}>${t||v}</option>`;
   const tags=(i.occasions||'').split(',').filter(Boolean);
   dlg.innerHTML=`<form><h1>${bought?'You bought':i.id?'Edit':'Add'} ${i.id?esc(i.name):'clothes'}</h1>
-  ${i.photo?`<div class="pic" style="max-width:220px;margin:12px auto">${`<img alt="Photo of ${esc(i.name)}" src="photos/${esc(i.photo)}">`}</div>`:''}
+  <div class="card" style="padding:4px 14px 14px"><label>Shop link<input name="link" type="url" inputmode="url" value="${esc(i.link)}" placeholder="Paste a product page link"></label><div class="acts" style="margin-bottom:0"><button type="button" id="fill">Fill in from link</button>${/^https?:/i.test(i.link||'')?`<a class="crumb" href="${esc(i.link)}" target="_blank" rel="noopener noreferrer">Open shop page</a>`:''}</div><p id="tips" role="status" class="soft" style="margin:8px 0 0" hidden></p></div>
+  <div class="pic" id="shot" style="max-width:220px;margin:12px auto" ${i.photo?'':'hidden'}>${i.photo?`<img alt="Photo of ${esc(i.name)}" src="photos/${esc(i.photo)}">`:''}</div>
   <label>Photo<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>
   ${f('name','Name','required maxlength="120"')}<div class="two"><label>Type<select name="category">${S.categories.map(c=>o(c,i.category)).join('')}</select></label>${f('colour','Colour','placeholder="Navy"')}
   ${f('brand','Brand')}${f('size','Size')}${f('paid','Paid, £','type="number" step="0.01" min="0" inputmode="decimal"')}<label>Status<select name="status">${Object.keys(LABEL).map(s=>o(s,i.status,LABEL[s])).join('')}</select></label>
@@ -102,11 +103,20 @@ function edit(i,bought){
   <div class="acts"><button class="go">Save</button><button type="button" id="close">Cancel</button>${i.id&&!bought?`${i.status=='clean'?'<button type="button" id="around">Build an outfit</button>':''}<button type="button" class="bad" id="del">Delete</button>`:''}</div></form>`;
   const form=dlg.querySelector('form');form.querySelector('.chips').onclick=e=>{const b=e.target;if(b.dataset.tag)b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')!='true')};
   $('#close').onclick=()=>dlg.close();
+  let shop=null;const was=i.id;form.photo.onchange=()=>{if(form.photo.files.length){shop=null;$('#shot').hidden=true}};
+  form.link.onkeydown=e=>{if(e.key=='Enter'){e.preventDefault();$('#fill').click()}};
+  $('#fill').onclick=async e=>{const b=e.target,t=$('#tips');$('#err').textContent='';if(!form.link.value.trim()){t.hidden=false;t.textContent='Paste a link first.';return}
+    b.disabled=true;b.textContent='Reading the page…';t.hidden=true;
+    try{const d=await call('api/shop-link','POST',{url:form.link.value});if(!form.isConnected)return;const put=(k,v)=>{if(v!=null&&v!=='')form[k].value=v};
+      for(const k of ['link','brand','colour'])put(k,d[k]);if(form.status.value!='to_buy')put('paid',d.price);else i.shopPrice=d.price;i.shopName=d.shop;
+      if(!was){put('name',d.name);if(d.category){put('category',d.category);put('warmth',d.warmth);put('formality',d.formality);form.querySelectorAll('[data-tag]').forEach(x=>x.setAttribute('aria-pressed',d.occasions.split(',').includes(x.dataset.tag)))}}
+      if(d.photo){shop=await(await fetch(d.photo)).blob();form.photo.value='';$('#shot').innerHTML='<img alt="Photo from the shop">';$('#shot img').src=d.photo;$('#shot').hidden=false}
+      t.textContent=['Filled in. Check the details, then add your size.',...d.tips].join(' ')}catch(x){t.textContent=x.message}finally{t.hidden=false;b.disabled=false;b.textContent='Fill in from link'}};
   if($('#around'))$('#around').onclick=()=>{S.must=i.id;S.outfits=null;S.tab='outfits';dlg.close();draw()};
   if($('#del'))$('#del').onclick=run(async e=>{if(!e.target.dataset.sure){e.target.dataset.sure=1;e.target.textContent='Delete for good?';return}await call('api/items/'+i.id,'DELETE');if(S.must==i.id)S.must=null;S.outfits=null;dlg.close();await load();draw();say('Deleted')});
   form.onsubmit=async e=>{e.preventDefault();const save=form.querySelector('.go');save.disabled=true;
-    try{const d=Object.fromEntries(new FormData(form)),file=d.photo;delete d.photo;d.occasions=[...form.querySelectorAll('[data-tag][aria-pressed=true]')].map(b=>b.dataset.tag).join(',');if(bought)d.bought_on=i.bought_on;if(!i.id)d.person_id=S.who;
-      const r=await call('api/items'+(i.id?'/'+i.id:''),i.id?'PATCH':'POST',d);i.id=r.id;if(file&&file.size)await call(`api/items/${r.id}/photo`,'POST',null,file);S.outfits=null;dlg.close();await load();draw();say('Saved')}
+    try{const d=Object.fromEntries(new FormData(form)),file=d.photo;delete d.photo;d.occasions=[...form.querySelectorAll('[data-tag][aria-pressed=true]')].map(b=>b.dataset.tag).join(',');if(bought)d.bought_on=i.bought_on;if(!i.id)d.person_id=S.who;if(i.shopName)d.shop=i.shopName;if(d.status=='to_buy'&&i.shopPrice)d.guide_price=i.shopPrice;
+      const r=await call('api/items'+(i.id?'/'+i.id:''),i.id?'PATCH':'POST',d);i.id=r.id;const pic=file&&file.size?file:shop;if(pic)await call(`api/items/${r.id}/photo`,'POST',null,pic);S.outfits=null;dlg.close();await load();draw();say('Saved')}
     catch(x){$('#err').textContent=x.message}finally{save.disabled=false}};
   dlg.showModal()}
 // ---- Storage ----

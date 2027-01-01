@@ -1,16 +1,16 @@
 """Web server: the page shown inside Home Assistant, its data calls, and the AI connection at /mcp."""
-import io, ipaddress, json, os, re, secrets, socket, urllib.request
+import ipaddress, json, os, re, socket, urllib.request
 from datetime import date
 from pathlib import Path
 
 import uvicorn
 from mcp.server.transport_security import TransportSecuritySettings
-from PIL import Image, ImageOps
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from starlette.routing import Route
 
-import db, storage, stylist
+import db, shoplink, storage, stylist
+from photos import save_photo
 from ai_tools import mcp
 
 HERE = Path(__file__).parent
@@ -18,7 +18,6 @@ DEV = os.environ.get("INVENTORY_DEV") == "1"
 INGRESS = ipaddress.ip_address("172.30.32.2")
 INTERNAL = ipaddress.ip_network("172.30.32.0/23")
 MAX_UPLOAD = 15 * 1024 * 1024
-Image.MAX_IMAGE_PIXELS = 60_000_000
 OPTIONS = {}
 
 
@@ -115,28 +114,6 @@ def washed(r, b):
     return {"count": db.laundry_done(int(b["person_id"]))}
 
 
-def save_photo(kind, item_id, raw):
-    look = {"items": db.item, "things": storage.thing, "places": storage.place}[kind]
-    look(item_id)
-    try:
-        with Image.open(io.BytesIO(raw), formats=["JPEG", "PNG", "WEBP"]) as im:
-            im = ImageOps.exif_transpose(im)
-            im.thumbnail((1000, 1000))
-            if im.mode in ("RGBA", "LA", "P"):
-                im = im.convert("RGBA")
-                im = Image.alpha_composite(Image.new("RGBA", im.size, "white"), im)
-            im = im.convert("RGB")
-    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
-        raise db.Invalid("That photo couldn't be read. Use a JPEG, PNG or WebP picture.")
-    name = f"{dict(items='', things='t', places='p')[kind]}{item_id}-{secrets.token_hex(6)}.jpg"
-    im.save(db.PHOTOS / name, "JPEG", quality=82)
-    if kind == "items":
-        db.set_photo(item_id, name)
-    else:
-        storage.set_photo(kind, item_id, name)
-    return look(item_id)
-
-
 async def photo_upload(request):
     raw = bytearray()
     async for chunk in request.stream():
@@ -187,6 +164,7 @@ def build():
         Route("/api/start", api(start)), Route("/api/items", api(list_items)), Route("/api/items", api(add), methods=["POST"]),
         Route("/api/items/{id:int}", api(change), methods=["PATCH"]), Route("/api/items/{id:int}", api(remove), methods=["DELETE"]),
         *[Route(f"/api/{k}/{{id:int}}/photo", photo_upload, methods=["POST"], name=k) for k in ("items", "things", "places")],
+        Route("/api/shop-link", api(lambda r, b: shoplink.for_page(b.get("url"))), methods=["POST"]),
         Route("/jsqr.js", scanner), Route("/labels.pdf", labels),
         Route("/api/places", api(lambda r, b: storage.places())),
         Route("/api/places", api(lambda r, b: storage.save_place(b)), methods=["POST"]),
