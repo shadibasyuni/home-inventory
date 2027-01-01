@@ -9,8 +9,8 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from starlette.routing import Route
 
-import ai_reader, db, shoplink, storage, stylist
-from photos import save_photo
+import ai_reader, cutout, db, shoplink, storage, stylist
+from photos import clean_jpeg, save_photo
 from ai_tools import mcp
 
 HERE = Path(__file__).parent
@@ -118,6 +118,19 @@ def washed(r, b):
     return {"count": db.laundry_done(int(b["person_id"]))}
 
 
+def white_background(r, b):
+    try:
+        raw = base64.b64decode(b["picture"].split(",", 1)[1], validate=True)
+    except (AttributeError, IndexError, binascii.Error):
+        raise db.Invalid("That picture couldn't be read. Please choose it again.")
+    return {"photo": "data:image/jpeg;base64," + base64.b64encode(cutout.make(clean_jpeg(raw))).decode()}
+
+
+def no_cutout(r, b):
+    db.set_cutout(r.path_params["id"], None)
+    return db.item(r.path_params["id"])
+
+
 def read_pictures(r, b):
     """Pictures come from the page already shrunk, as data addresses."""
     try:
@@ -136,7 +149,8 @@ async def photo_upload(request):
         if len(raw) > MAX_UPLOAD:
             return JSONResponse({"error": "That photo is over 15 MB."}, 413)
     try:
-        return JSONResponse(await run_in_threadpool(save_photo, request.url.path.rsplit("/", 3)[1], request.path_params["id"], bytes(raw)))
+        return JSONResponse(await run_in_threadpool(save_photo, request.url.path.rsplit("/", 3)[1], request.path_params["id"], bytes(raw),
+                                                    request.url.path.endswith("/cutout")))
     except db.Invalid as e:
         return JSONResponse({"error": str(e)}, 400)
 
@@ -182,6 +196,8 @@ def build():
         *[Route(f"/api/{k}/{{id:int}}/photo", photo_upload, methods=["POST"], name=k) for k in ("items", "things", "places")],
         Route("/api/shop-link", api(lambda r, b: shoplink.for_page(b.get("url"))), methods=["POST"]),
         Route("/api/read-pictures", api(read_pictures), methods=["POST"]),
+        Route("/api/white-background", api(white_background), methods=["POST"]),
+        Route("/api/items/{id:int}/cutout", photo_upload, methods=["POST"]), Route("/api/items/{id:int}/cutout", api(no_cutout), methods=["DELETE"]),
         Route("/jsqr.js", scanner), Route("/labels.pdf", labels),
         Route("/api/places", api(lambda r, b: storage.places())),
         Route("/api/places", api(lambda r, b: storage.save_place(b)), methods=["POST"]),

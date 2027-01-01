@@ -6,9 +6,8 @@ import db, storage
 Image.MAX_IMAGE_PIXELS = 60_000_000
 
 
-def save_photo(kind, item_id, raw):
-    look = {"items": db.item, "things": storage.thing, "places": storage.place}[kind]
-    look(item_id)
+def clean_jpeg(raw):
+    """A plain JPEG of sensible size, turned the right way up, with location and camera details removed."""
     try:
         with Image.open(io.BytesIO(raw), formats=["JPEG", "PNG", "WEBP"]) as im:
             im = ImageOps.exif_transpose(im)
@@ -19,9 +18,20 @@ def save_photo(kind, item_id, raw):
             im = im.convert("RGB")
     except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
         raise db.Invalid("That photo couldn't be read. Use a JPEG, PNG or WebP picture.")
+    out = io.BytesIO()
+    im.save(out, "JPEG", quality=85)
+    return out.getvalue()
+
+
+def save_photo(kind, item_id, raw, cutout=False):
+    look = {"items": db.item, "things": storage.thing, "places": storage.place}[kind]
+    look(item_id)
+    data = clean_jpeg(raw)
     name = f"{dict(items='', things='t', places='p')[kind]}{item_id}-{secrets.token_hex(6)}.jpg"
-    im.save(db.PHOTOS / name, "JPEG", quality=82)
-    if kind == "items":
+    (db.PHOTOS / name).write_bytes(data)
+    if cutout:
+        db.set_cutout(item_id, name)
+    elif kind == "items":
         db.set_photo(item_id, name)
     else:
         storage.set_photo(kind, item_id, name)

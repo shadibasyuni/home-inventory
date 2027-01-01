@@ -94,7 +94,7 @@ function edit(i,bought){
   dlg.innerHTML=`<form><h1>${bought?'You bought':i.id?'Edit':'Add'} ${i.id?esc(i.name):'clothes'}</h1>
   <div class="card"><b>Fill in for me</b><div class="acts" style="margin:10px 0 0"><button type="button" class="go" id="snap">Photo or screenshot</button></div><input type="file" id="pics" accept="image/*" multiple hidden><p class="soft" style="margin:8px 0 0;font-size:.875rem">A photo of the item, its label, or a screenshot of the shop page. Up to 3 of the same item.</p>
   <label>Or a shop link<input name="link" type="url" inputmode="url" value="${esc(i.link)}" placeholder="Paste a product page link"></label><div class="acts" style="margin-bottom:0"><button type="button" id="fill">Fill in from link</button>${/^https?:/i.test(i.link||'')?`<a class="crumb" href="${esc(i.link)}" target="_blank" rel="noopener noreferrer">Open shop page</a>`:''}</div><p id="tips" role="status" style="margin:10px 0 0" hidden></p></div>
-  <div class="pic" id="shot" style="max-width:220px;margin:12px auto" ${i.photo?'':'hidden'}>${i.photo?`<img alt="Photo of ${esc(i.name)}" src="photos/${esc(i.photo)}">`:''}</div><p style="text-align:center;margin:0"><button type="button" id="swap" hidden></button></p>
+  <div class="pic" id="shot" style="max-width:220px;margin:12px auto" ${i.photo?'':'hidden'}>${i.photo?`<img alt="Photo of ${esc(i.name)}" src="photos/${esc(i.photo)}">`:''}</div><p style="text-align:center;margin:0"><button type="button" id="swap" hidden></button> <button type="button" id="white" ${i.photo?'':'hidden'}>${i.cutout?'Show original background':'White background'}</button></p>
   <label>Or choose the photo yourself<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>
   ${f('name','Name','required maxlength="120"')}<div class="two"><label>Type<select name="category">${S.categories.map(c=>o(c,i.category)).join('')}</select></label>${f('colour','Colour','placeholder="Navy"')}
   ${f('brand','Brand')}${f('size','Size')}${f('paid','Paid, £','type="number" step="0.01" min="0" inputmode="decimal"')}<label>Status<select name="status">${Object.keys(LABEL).map(s=>o(s,i.status,LABEL[s])).join('')}</select></label>
@@ -105,8 +105,13 @@ function edit(i,bought){
   const form=dlg.querySelector('form');form.querySelector('.chips').onclick=e=>{const b=e.target;if(b.dataset.tag)b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')!='true')};
   $('#close').onclick=()=>dlg.close();
   let shop=null,whole=null,crop=null;const was=i.id,t=$('#tips'),tell=m=>{t.textContent=m;t.hidden=false},blob=async u=>(await fetch(u)).blob();
-  form.photo.onchange=()=>{if(form.photo.files.length){shop=null;$('#shot').hidden=$('#swap').hidden=true}};
-  const show=async(u,more)=>{shop=await blob(u);form.photo.value='';$('#shot').innerHTML='<img alt="Photo to save">';$('#shot img').src=u;$('#shot').hidden=false;$('#swap').hidden=!more;$('#swap').textContent=more||''};
+  let plain=i.original?'photos/'+i.original:null,cut=i.cutout?'photos/'+i.cutout:null,on=!!i.cutout,turn=0;
+  const look=()=>{$('#shot').innerHTML='<img alt="Photo of this item">';$('#shot img').src=on?cut:plain;$('#shot').hidden=false;$('#white').hidden=false;$('#white').textContent=on?'Show original background':'White background'};
+  const toData=b=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=()=>no(Error("That photo couldn't be read."));r.readAsDataURL(b)});
+  $('#white').onclick=async()=>{const b=$('#white');if(on||cut){on=!on;return look()}const mine=turn;b.disabled=$('#save').disabled=true;b.textContent='Removing background…';$('#err').textContent='';
+    try{const d=await call('api/white-background','POST',{picture:await toData(await blob(plain))});if(!form.isConnected||mine!=turn)return;cut=d.photo;on=true}catch(x){if(form.isConnected)tell(x.message)}finally{if(form.isConnected){b.disabled=$('#save').disabled=false;look()}}};
+  form.photo.onchange=async()=>{const f=form.photo.files[0];if(!f)return;form.photo.value='';try{whole=crop=null;await show(await shrink(f))}catch(x){tell(x.message)}};
+  const show=async(u,more)=>{shop=await blob(u);plain=u;cut=null;on=false;turn++;look();$('#swap').hidden=!more;$('#swap').textContent=more||''};
   const fillIn=async d=>{const put=(k,v)=>{if(v!=null&&v!=='')form[k].value=v};
     for(const k of ['link','brand','colour','size'])put(k,d[k]);if(d.notes&&!form.notes.value)put('notes',d.notes);if(form.status.value!='to_buy')put('paid',d.price);else i.shopPrice=d.price;if(d.shop)i.shopName=d.shop;
     if(!was){put('name',d.name);if(d.category){put('category',d.category);put('warmth',d.warmth);put('formality',d.formality);form.querySelectorAll('[data-tag]').forEach(x=>x.setAttribute('aria-pressed',d.occasions.split(',').includes(x.dataset.tag)))}}
@@ -122,8 +127,8 @@ function edit(i,bought){
   if($('#around'))$('#around').onclick=()=>{S.must=i.id;S.outfits=null;S.tab='outfits';dlg.close();draw()};
   if($('#del'))$('#del').onclick=run(async e=>{if(!e.target.dataset.sure){e.target.dataset.sure=1;e.target.textContent='Delete for good?';return}await call('api/items/'+i.id,'DELETE');if(S.must==i.id)S.must=null;S.outfits=null;dlg.close();await load();draw();say('Deleted')});
   form.onsubmit=async e=>{e.preventDefault();const save=$('#save');save.disabled=true;
-    try{const d=Object.fromEntries(new FormData(form)),file=d.photo;delete d.photo;d.occasions=[...form.querySelectorAll('[data-tag][aria-pressed=true]')].map(b=>b.dataset.tag).join(',');if(bought)d.bought_on=i.bought_on;if(!i.id)d.person_id=S.who;if(i.shopName)d.shop=i.shopName;if(d.status=='to_buy'&&i.shopPrice)d.guide_price=i.shopPrice;
-      const r=await call('api/items'+(i.id?'/'+i.id:''),i.id?'PATCH':'POST',d);i.id=r.id;const pic=file&&file.size?file:shop;if(pic)await call(`api/items/${r.id}/photo`,'POST',null,pic);S.outfits=null;dlg.close();await load();draw();say('Saved')}
+    try{const d=Object.fromEntries(new FormData(form));delete d.photo;d.occasions=[...form.querySelectorAll('[data-tag][aria-pressed=true]')].map(b=>b.dataset.tag).join(',');if(bought)d.bought_on=i.bought_on;if(!i.id)d.person_id=S.who;if(i.shopName)d.shop=i.shopName;if(d.status=='to_buy'&&i.shopPrice)d.guide_price=i.shopPrice;
+      const r=await call('api/items'+(i.id?'/'+i.id:''),i.id?'PATCH':'POST',d);i.id=r.id;if(shop)await call(`api/items/${r.id}/photo`,'POST',null,shop);if(on&&cut.startsWith('data:'))await call(`api/items/${r.id}/cutout`,'POST',null,await blob(cut));else if(!on&&!shop&&i.cutout)await call(`api/items/${r.id}/cutout`,'DELETE');S.outfits=null;dlg.close();await load();draw();say('Saved')}
     catch(x){$('#err').textContent=x.message}finally{save.disabled=false}};
   dlg.showModal()}
 // ---- Storage ----

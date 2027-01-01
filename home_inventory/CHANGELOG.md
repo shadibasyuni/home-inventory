@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0
+- White background: one tap puts a clothing photo on plain white, centred and sized to match the others. Your original photo is kept and you can switch back.
+- This runs on your own device. The photo is not sent anywhere for it.
+
 ## 0.4.0
 - Add clothes from a photo, a label or a screenshot. Claude fills in the details and crops the picture.
 - Shop links use Claude too, so names, types and colours are more accurate.

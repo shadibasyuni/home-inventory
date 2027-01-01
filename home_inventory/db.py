@@ -54,8 +54,10 @@ def init(options):
     PHOTOS.mkdir(parents=True, exist_ok=True)
     with connect() as c:
         c.executescript(SCHEMA)
-        if "link" not in {r["name"] for r in c.execute("PRAGMA table_info(items)")}:
-            c.execute("ALTER TABLE items ADD COLUMN link TEXT DEFAULT ''")
+        have = {r["name"] for r in c.execute("PRAGMA table_info(items)")}
+        for col, kind in (("link", "TEXT DEFAULT ''"), ("cutout", "TEXT")):
+            if col not in have:
+                c.execute(f"ALTER TABLE items ADD COLUMN {col} {kind}")
         for pid in (1, 2):
             c.execute("INSERT INTO people(id,name,clinical) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET "
                       "name=excluded.name, clinical=excluded.clinical",
@@ -131,6 +133,13 @@ def person(name_or_id):
     raise Invalid("Unknown person. Choose from: " + ", ".join(p["name"] for p in ps))
 
 
+def _shown(row):
+    """photo is what to display; original is the photo as taken. They differ when the background has been removed."""
+    d = dict(row)
+    d["original"], d["photo"] = d["photo"], d["cutout"] or d["photo"]
+    return d
+
+
 ITEM_SQL = """SELECT i.*, MAX(w.worn_on) last_worn, COUNT(w.id) times_worn FROM items i
   LEFT JOIN wear_items wi ON wi.item_id=i.id LEFT JOIN wears w ON w.id=wi.wear_id"""
 
@@ -144,7 +153,7 @@ def items(person_id=None, status=None, text=None):
     for word in (text or "").split():
         q.append("(i.name||' '||i.category||' '||i.colour||' '||i.brand||' '||i.notes) LIKE ?"); a.append(f"%{word}%")
     with connect() as c:
-        return [dict(r) for r in c.execute(
+        return [_shown(r) for r in c.execute(
             ITEM_SQL + (" WHERE " + " AND ".join(q) if q else "") + " GROUP BY i.id ORDER BY i.category, i.name", a)]
 
 
@@ -153,7 +162,7 @@ def item(item_id):
         r = c.execute(ITEM_SQL + " WHERE i.id=? GROUP BY i.id", (item_id,)).fetchone()
     if not r:
         raise Invalid(f"There is no item {item_id}")
-    return dict(r)
+    return _shown(r)
 
 
 def add_item(data):
@@ -182,16 +191,28 @@ def delete_item(item_id):
     it = item(item_id)
     with connect() as c:
         c.execute("DELETE FROM items WHERE id=?", (item_id,))
-    if it["photo"]:
-        (PHOTOS / it["photo"]).unlink(missing_ok=True)
+    _drop(it["original"], it["cutout"])
 
 
 def set_photo(item_id, filename):
-    old = item(item_id)["photo"]
+    """Saves a new original, which also clears any version made from the old one."""
+    it = item(item_id)
     with connect() as c:
-        c.execute("UPDATE items SET photo=? WHERE id=?", (filename, item_id))
-    if old and old != filename:
-        (PHOTOS / old).unlink(missing_ok=True)
+        c.execute("UPDATE items SET photo=?, cutout=NULL WHERE id=?", (filename, item_id))
+    _drop(it["original"], it["cutout"])
+
+
+def set_cutout(item_id, filename):
+    it = item(item_id)
+    with connect() as c:
+        c.execute("UPDATE items SET cutout=? WHERE id=?", (filename, item_id))
+    _drop(it["cutout"])
+
+
+def _drop(*names):
+    for n in names:
+        if n:
+            (PHOTOS / n).unlink(missing_ok=True)
 
 
 def log_wear(person_id, item_ids, worn_on=None, occasion="", note=""):
@@ -232,7 +253,7 @@ def history(person_id, limit=30):
                                          (person_id, limit))]
         for w in ws:
             w["items"] = [dict(r) for r in c.execute(
-                "SELECT i.id,i.name,i.photo,i.colour,i.category FROM wear_items x JOIN items i ON i.id=x.item_id "
+                "SELECT i.id,i.name,COALESCE(i.cutout,i.photo) photo,i.colour,i.category FROM wear_items x JOIN items i ON i.id=x.item_id "
                 "WHERE x.wear_id=? ORDER BY i.id", (w["id"],))]
     return ws
 

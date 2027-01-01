@@ -100,6 +100,46 @@ def product(**k):
             + "</script></head></html>")
 
 
+class WhiteBackground(unittest.TestCase):
+    def setUp(self):
+        self.web = TestClient(App.app if hasattr(App, "app") else server.build(), client=HA)
+
+    def picture(self, shirt="navy"):
+        from PIL import ImageDraw
+        im = Image.new("RGB", (900, 1200), "#d9c9b0")
+        ImageDraw.Draw(im).polygon([(300, 250), (600, 250), (800, 420), (700, 540), (640, 480), (640, 950), (260, 950), (260, 480), (200, 540), (100, 420)], fill=shirt)
+        b = io.BytesIO(); im.save(b, "JPEG")
+        return b.getvalue()
+
+    def test_original_is_kept(self):
+        i = server.db.add_item({"person_id": 1, "name": "Test shirt", "category": "Shirt"})["id"]
+        files = lambda: {p.name for p in server.db.PHOTOS.iterdir() if p.name.startswith(f"{i}-")}
+        a = self.web.post(f"/api/items/{i}/photo", content=self.picture()).json()
+        self.assertEqual(a["photo"], a["original"])
+        b = self.web.post(f"/api/items/{i}/cutout", content=self.picture("red")).json()
+        self.assertEqual((b["original"], b["photo"]), (a["original"], b["cutout"])); self.assertEqual(len(files()), 2)
+        c = self.web.delete(f"/api/items/{i}/cutout").json()
+        self.assertEqual((c["photo"], c["cutout"]), (a["original"], None)); self.assertEqual(len(files()), 1)
+        self.web.post(f"/api/items/{i}/cutout", content=self.picture("red"))
+        d = self.web.post(f"/api/items/{i}/photo", content=self.picture("green")).json()
+        self.assertIsNone(d["cutout"]); self.assertEqual(files(), {d["photo"]})
+        self.web.post(f"/api/items/{i}/cutout", content=self.picture("red"))
+        self.web.delete(f"/api/items/{i}"); self.assertEqual(files(), set())
+
+    def test_bad_pictures(self):
+        for b in ({}, {"picture": "x"}, {"picture": 4}, {"picture": "data:,anVuaw=="}):
+            self.assertEqual(self.web.post("/api/white-background", json=b).status_code, 400)
+
+    @unittest.skipUnless(server.cutout.MODEL.is_file(), "background remover not downloaded here")
+    def test_real_removal(self):
+        import base64
+        r = self.web.post("/api/white-background", json={"picture": "data:image/jpeg;base64," + base64.b64encode(self.picture()).decode()})
+        self.assertEqual(r.status_code, 200, r.text)
+        im = Image.open(io.BytesIO(base64.b64decode(r.json()["photo"].split(",")[1]))).convert("RGB")
+        self.assertEqual(im.size, (900, 900)); self.assertGreater(min(im.getpixel((5, 5))), 245)
+        mid = im.getpixel((450, 450)); self.assertLess(mid[0], 40); self.assertGreater(mid[2], 90)
+
+
 class ShopLink(unittest.TestCase):
     def read(self, html, url="https://shop.example/p/1"):
         return server.shoplink.parse(url, html)

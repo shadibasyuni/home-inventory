@@ -41,6 +41,10 @@ What you ask, and the details needed to answer, are sent to Anthropic. Saved pho
 2. Or paste a shop link and choose **Fill in from link**.
 3. Check the details and save.
 
+**White background**
+
+Under any clothing photo, new or already saved, choose **White background**, then save. The original is kept, so **Show original background** brings it back. It runs on your own device and needs no key. It works best with one item laid flat on a plain surface of a different colour.
+
 Some shops block apps from reading their pages. A screenshot works instead. The pictures you choose, or the shop page's text, are sent to Anthropic to be read, and are charged to your API account. Without a key, links still work in a simpler way.
 
 ## Storage
